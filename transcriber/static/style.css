@@ -159,15 +159,20 @@ h2 { font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color:
 [data-theme="contrast"] .dropzone { border-color: var(--border); }
 [data-theme="contrast"] .dropzone:hover, [data-theme="contrast"] .dropzone:focus-visible, [data-theme="contrast"] .dropzone.over { border: 3px solid var(--accent); }
 
+.link-form { display: flex; gap: 8px; margin-top: 10px; }
+.link-form input { flex: 1; min-width: 0; }
+.options label.check.wide { grid-column: 1 / -1; padding-bottom: 0; }
+a.btn { text-decoration: none; display: inline-block; }
+.meta a { color: var(--text); }
 .options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .options label { display: flex; flex-direction: column; gap: 4px; font-size: .76rem; color: var(--text-2); }
 .options label.check { flex-direction: row; align-items: center; align-self: end; padding-bottom: 8px; color: var(--text); font-size: .85rem; }
-select, input[type=search] {
+select, input[type=search], input[type=url] {
   font: inherit; font-size: .88rem; color: var(--text); background: var(--raised);
   border: var(--bw) solid var(--border); border-radius: 6px; padding: 7px 9px; width: 100%;
 }
-select:focus-visible, input[type=search]:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
-input[type=search]::placeholder { color: var(--text-2); }
+select:focus-visible, input[type=search]:focus-visible, input[type=url]:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+input[type=search]::placeholder, input[type=url]::placeholder { color: var(--text-2); }
 .check input { accent-color: var(--text); margin: 0 6px 0 0; }
 [data-theme="contrast"] .check input { accent-color: var(--accent); }
 .hint { margin: 10px 0 0; font-size: .78rem; color: var(--text-2); }
@@ -195,7 +200,7 @@ input[type=search]::placeholder { color: var(--text-2); }
 }
 .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .badge.done { color: var(--st-done); }
-.badge.running, .badge.uploading { color: var(--st-running); }
+.badge.running, .badge.uploading, .badge.downloading { color: var(--st-running); }
 .badge.queued { color: var(--st-queued); }
 .badge.error { color: var(--st-error); }
 .badge.cancelled { color: var(--st-cancelled); }

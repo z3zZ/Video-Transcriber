@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const ACTIVE = new Set(["queued", "running", "uploading"]);
+const ACTIVE = new Set(["queued", "running", "uploading", "downloading"]);
 
 const state = {
   info: null,
@@ -64,6 +64,7 @@ function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({
       model: $("model").value, language: $("language").value, task: $("task").value, vad: $("vad").checked,
+      captions: $("captions").checked,
     }));
   } catch {}
 }
@@ -90,6 +91,7 @@ async function init() {
   if (prefs.language) langSel.value = prefs.language;
   if (prefs.task) $("task").value = prefs.task;
   if (typeof prefs.vad === "boolean") $("vad").checked = prefs.vad;
+  if (typeof prefs.captions === "boolean") $("captions").checked = prefs.captions;
   $("file-input").accept = info.extensions.join(",");
 
   const updateHint = () => {
@@ -98,9 +100,10 @@ async function init() {
   };
   modelSel.addEventListener("change", updateHint);
   updateHint();
-  for (const id of ["model", "language", "task", "vad"]) $(id).addEventListener("change", savePrefs);
+  for (const id of ["model", "language", "task", "vad", "captions"]) $(id).addEventListener("change", savePrefs);
 
   bindUpload();
+  bindLinks();
   bindViewer();
   await refreshJobs();
   if (state.jobs.length) select(state.jobs[0].id);
@@ -184,6 +187,40 @@ function upload(file, selectIt) {
   if (selectIt) select(tempId);
 }
 
+// ---------------------------------------------------------------- links
+
+function bindLinks() {
+  const sites = state.info.link_sites || [];
+  if (!sites.length) return;
+  $("link-form").hidden = false;
+  $("captions-wrap").hidden = !sites.includes("YouTube");
+  $("link-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = $("link-input");
+    const url = input.value.trim();
+    if (!url) return;
+    const btn = e.target.querySelector("button");
+    btn.disabled = true;
+    try {
+      const job = await api("/api/jobs/url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url, model: $("model").value, language: $("language").value, task: $("task").value,
+          vad: $("vad").checked, captions: $("captions").checked,
+        }),
+      });
+      input.value = "";
+      await refreshJobs();
+      select(job.id);
+    } catch (err) {
+      toast(err.message, 5000);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+
 // ---------------------------------------------------------------- job list
 
 async function refreshJobs() {
@@ -203,14 +240,14 @@ function allJobs() {
   return [...state.uploads.values(), ...state.jobs].sort((a, b) => b.created_at - a.created_at);
 }
 
-const STATUS_LABEL = { uploading: "Uploading", queued: "Queued", running: "Working", done: "Done", error: "Failed", cancelled: "Cancelled" };
+const STATUS_LABEL = { uploading: "Uploading", downloading: "Downloading", queued: "Queued", running: "Working", done: "Done", error: "Failed", cancelled: "Cancelled" };
 
 const when = (t) => num(new Date(t * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" }));
 
 // Returns HTML.
 function jobSubtitle(j) {
   if (j.status === "done") return `${num(dur(j.duration))} · ${escapeHtml(j.detected_language || "?")} · ${when(j.finished_at)}`;
-  if (j.status === "running" || j.status === "uploading") {
+  if (j.status === "running" || j.status === "uploading" || j.status === "downloading") {
     const pct = Math.round((j.progress || 0) * 100);
     return escapeHtml(j.message || "") + (pct ? ` · ${num(pct + "%")}` : "");
   }
@@ -245,14 +282,27 @@ function select(id) {
     state.detail = null;
     $("transcript").innerHTML = "";
     $("search").value = "";
-    const player = $("player");
-    const url = state.mediaUrls.get(id);
-    player.hidden = !url;
-    if (url) { if (player.src !== url) player.src = url; } else { player.removeAttribute("src"); player.load(); }
+    syncPlayer(state.jobs.find((j) => j.id === id));
   }
   renderJobs();
   const up = state.uploads.get(id);
   if (up) renderDetail(up); else loadDetail();
+}
+
+// The preview plays the local file (uploads, this browser tab only) or the video the app
+// downloaded and kept (links).
+function mediaUrl(job) {
+  if (!job) return null;
+  return state.mediaUrls.get(job.id) || (job.has_media ? `/api/jobs/${job.id}/media` : null);
+}
+
+function syncPlayer(job) {
+  const player = $("player");
+  const url = mediaUrl(job);
+  if ((player.dataset.url || "") === (url || "")) return;
+  player.dataset.url = url || "";
+  player.hidden = !url;
+  if (url) player.src = url; else { player.removeAttribute("src"); player.load(); }
 }
 
 async function loadDetail() {
@@ -265,11 +315,11 @@ async function loadDetail() {
     return;
   }
   if (state.selected !== id) return;
+  state.detail = data;
   if (data.segments_offset === state.segments.length) {
     state.segments.push(...data.segments);
     appendSegments(data.segments, data.segments_offset);
   }
-  state.detail = data;
   renderDetail(data);
 }
 
@@ -286,6 +336,11 @@ function renderDetail(job) {
   if (job.task === "translate") meta.push("Translated to English");
   if (job.device) meta.push(num(job.device.toUpperCase()));
   if (job.elapsed) meta.push(`Took ${num(dur(job.elapsed))}`);
+  if (job.source_url) {
+    let site = "link";
+    try { site = new URL(job.source_url).hostname.replace(/^www\./, ""); } catch {}
+    meta.push(`<a href="${escapeHtml(job.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(site)}</a>`);
+  }
   $("d-meta").innerHTML = meta.join(" · ");
 
   const active = ACTIVE.has(job.status);
@@ -297,10 +352,14 @@ function renderDetail(job) {
     $("progress-bar").style.width = indeterminate ? "" : pct + "%";
     let status = escapeHtml(job.message || "");
     if (job.status === "queued" && job.queue_position > 1) status = `Waiting in queue, position ${num(job.queue_position)}`;
-    if ((job.status === "running" || job.status === "uploading") && pct) status += ` · <span class="pct">${pct}%</span>`;
+    if (job.status !== "queued" && pct) status += ` · <span class="pct">${pct}%</span>`;
     $("d-status").innerHTML = status;
   }
   $("btn-cancel").hidden = !active;
+  syncPlayer(job);
+  const video = $("btn-video");
+  video.hidden = !job.has_media;
+  if (job.has_media) video.href = `/api/jobs/${job.id}/media?download=1`;
   $("btn-delete").hidden = active;
 
   $("d-error").hidden = job.status !== "error" && job.status !== "cancelled";
@@ -317,7 +376,7 @@ function renderDetail(job) {
 function appendSegments(segs, offset) {
   const box = $("transcript");
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const canSeek = state.mediaUrls.has(state.selected);
+  const canSeek = !!mediaUrl(state.detail);
   const q = $("search").value.trim().toLowerCase();
   const html = segs.map((s, i) => {
     const text = s.text.trim();

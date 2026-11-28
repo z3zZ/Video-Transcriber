@@ -38,6 +38,12 @@
           <span>or click to browse · MP4, MKV, MOV, MP3, WAV…</span>
         </label>
 
+        <form class="link-form" id="link-form" hidden>
+          <input type="url" id="link-input" autocomplete="off" spellcheck="false"
+                 placeholder="Or paste a YouTube or TikTok link" aria-label="Video link">
+          <button class="btn" type="submit">Add</button>
+        </form>
+
         <div class="options">
           <label>Model
             <select id="model"></select>
@@ -54,6 +60,10 @@
           <label class="check" title="Skip silent parts; faster and avoids made-up text in silence">
             <input type="checkbox" id="vad" checked> Skip silence
           </label>
+          <label class="check wide" id="captions-wrap" hidden
+                 title="For YouTube links: use the video's own captions instead of transcribing. Much faster, but only as good as the captions. Falls back to transcribing when there are none.">
+            <input type="checkbox" id="captions"> Use YouTube captions when available
+          </label>
         </div>
         <p class="hint" id="model-hint"></p>
       </section>
@@ -69,7 +79,7 @@
       <div class="placeholder" id="placeholder">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 10l4.55-2.28A1 1 0 0 1 21 8.62v6.76a1 1 0 0 1-1.45.9L15 14M5 18h8a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/></svg>
         <h1>Turn any video into text</h1>
-        <p>Drop a video on the left. Everything runs on this computer, and nothing is uploaded to the internet.</p>
+        <p>Drop a video on the left, or paste a YouTube or TikTok link. Transcription runs on this computer, and nothing is uploaded to the internet.</p>
       </div>
 
       <div class="detail" id="detail" hidden>
@@ -79,6 +89,7 @@
             <p class="meta" id="d-meta"></p>
           </div>
           <div class="actions">
+            <a class="btn" id="btn-video" hidden title="Save the downloaded video file">Save video</a>
             <button class="btn ghost" id="btn-cancel" hidden>Cancel</button>
             <button class="btn ghost danger" id="btn-delete" title="Delete transcript">Delete</button>
           </div>
