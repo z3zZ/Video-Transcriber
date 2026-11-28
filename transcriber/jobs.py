@@ -108,9 +108,9 @@ class JobManager:
                 except OSError:
                     pass
 
-    def _save(self, job: Job) -> None:
+    def _save(self, job: Job, **final) -> None:
         tmp = self.jobs_dir / f"{job.id}.json.tmp"
-        tmp.write_text(json.dumps(asdict(job), ensure_ascii=False), encoding="utf-8")
+        tmp.write_text(json.dumps({**asdict(job), **final}, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self.jobs_dir / f"{job.id}.json")
 
     # ---- public API ------------------------------------------------------------------
@@ -274,15 +274,18 @@ class JobManager:
         return self.media_path(job) or self._upload_path(job)
 
     def _finish(self, job: Job, status: str, message: str, error: str | None = None) -> None:
-        job.status, job.message, job.error = status, message, error
-        job.finished_at = time.time()
-        self._cancel.discard(job.id)
+        final = {"status": status, "message": message, "error": error, "finished_at": time.time()}
         if not job.source_url:
             self._upload_path(job).unlink(missing_ok=True)  # downloaded videos are kept instead
+        # Write the file before the job shows as finished, so anything that reacts to the new
+        # status (a restart, another instance) already finds it on disk.
         if job.id in self._jobs:  # not deleted while it was running
-            self._save(job)
+            self._save(job, **final)
         else:
             self._remove_media(job)
+        job.message, job.error, job.finished_at = message, error, final["finished_at"]
+        job.status = status
+        self._cancel.discard(job.id)
 
     def _work(self) -> None:
         while True:
