@@ -81,8 +81,8 @@ begin
   Result := Runs('py -3 ' + PythonCheck) or Runs('python ' + PythonCheck);
 end;
 
-{ The app needs Python 3.10+. If it is missing, offer to install it with Windows Package
-  Manager; otherwise send the user to python.org and stop. }
+// The app needs Python 3.10+. If it is missing, offer to install it with Windows Package
+// Manager; otherwise send the user to python.org and stop.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
@@ -109,7 +109,8 @@ begin
   Result := 'Python 3.10 or newer is required. Install it from python.org, then run this setup again.';
 end;
 
-{ Transcripts and downloaded videos live in {app}\data. Keep them unless the user says otherwise. }
+// Transcripts and downloaded videos live in the app's data folder. Keep them unless the
+// user says otherwise.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if (CurUninstallStep = usPostUninstall) and DirExists(ExpandConstant('{app}\data')) then
