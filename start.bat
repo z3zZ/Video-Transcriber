@@ -5,8 +5,14 @@ cd /d "%~dp0"
 
 rem ---- Find Python ---------------------------------------------------------
 set "PY="
-where py >nul 2>&1 && set "PY=py -3"
-if not defined PY ( where python >nul 2>&1 && set "PY=python" )
+rem Run each candidate instead of just looking for it: Windows ships a "python" stub that
+rem only opens the Microsoft Store.
+py -3 -c "" >nul 2>&1 && set "PY=py -3"
+if not defined PY ( python -c "" >nul 2>&1 && set "PY=python" )
+rem Python installed moments ago (e.g. by the setup wizard) is not on this window's PATH yet.
+if not defined PY (
+  for /d %%D in ("%LocalAppData%\Programs\Python\Python3*") do if exist "%%D\python.exe" set PY="%%D\python.exe"
+)
 if not defined PY (
   echo Python 3.10+ is required. Install it from https://www.python.org/downloads/
   echo and tick "Add python.exe to PATH" during setup.

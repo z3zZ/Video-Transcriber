@@ -25,7 +25,23 @@ subtitles (SRT/VTT) or JSON.
 
 ## Quick start
 
-### Windows
+### Windows installer (easiest)
+
+Download **`VideoTranscriber-Setup-x.y.z.exe`** from the
+[latest release](https://github.com/z3zZ/Video-Transcriber/releases/latest) and run it.
+
+- The wizard installs the app for your user account (no administrator rights needed) and
+  adds a Start menu entry, an optional desktop shortcut, and an uninstaller.
+- If Python isn't installed, the wizard offers to install it for you.
+- The first start takes a few minutes while the app downloads its components. After
+  that it starts in seconds.
+- Windows may show a "Windows protected your PC" notice because the installer isn't
+  code-signed. Choose **More info → Run anyway**.
+
+To update, run a newer installer over the top; your transcripts are kept. Uninstalling
+asks whether to delete your transcripts and downloaded videos as well.
+
+### Windows (from source)
 
 1. Install **Python 3.10 or newer** from [python.org](https://www.python.org/downloads/).
    During setup, tick **"Add python.exe to PATH"**.
@@ -247,6 +263,7 @@ video-transcriber/
 │   ├── engine.py              faster-whisper wrapper, GPU detection, fallback
 │   ├── formats.py             transcript renderers
 │   └── static/                web UI (plain HTML/CSS/JS, no build step) + bundled JetBrains Mono
+├── installer/                 Inno Setup script for the Windows setup wizard (built by GitHub Actions)
 ├── tests/                     pytest suite (the API tests use a fake engine, so no model is needed)
 ├── scripts/make_sample_video.py   builds a test MP4 from a WAV without ffmpeg
 └── data/                      created at runtime: uploads, downloaded videos, transcript history (git-ignored)

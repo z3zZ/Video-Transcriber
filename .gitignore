@@ -5,6 +5,8 @@ __pycache__/
 venv/
 .pytest_cache/
 *.egg-info/
+build/
+dist/
 
 # App data (uploads, transcripts, job history)
 data/
