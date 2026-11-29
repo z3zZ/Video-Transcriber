@@ -4,20 +4,38 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
-from . import __version__, engine, formats
+from . import __version__, downloader, engine, formats
 from .jobs import JobManager
 
 STATIC_DIR = Path(__file__).parent / "static"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
 
-def create_app(data_dir: Path | None = None, device: str | None = None) -> FastAPI:
+class LinkRequest(BaseModel):
+    url: str
+    model: str = ""
+    language: str = ""
+    task: str = "transcribe"
+    vad: bool = True
+    captions: bool = False
+
+
+def _hostname(netloc: str) -> str:
+    """'localhost:8765' -> 'localhost', '[::1]:8765' -> '[::1]'."""
+    netloc = netloc.lower()
+    return netloc if netloc.endswith("]") else netloc.rsplit(":", 1)[0] if ":" in netloc else netloc
+
+
+def create_app(data_dir: Path | None = None, device: str | None = None, local_only: bool = True) -> FastAPI:
+    """Build the app. `local_only` (the default) refuses requests not addressed to this computer."""
     data_dir = Path(data_dir or os.environ.get("VT_DATA_DIR") or DEFAULT_DATA_DIR)
     device = device or os.environ.get("VT_DEVICE", "auto")
     manager = JobManager(data_dir, device=device)
@@ -33,6 +51,25 @@ def create_app(data_dir: Path | None = None, device: str | None = None) -> FastA
         if not request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-cache"
         return response
+
+    @app.middleware("http")
+    async def same_site_only(request, call_next):
+        # Stop other websites from driving the app through the user's browser:
+        #  - a page on another site sends its own Origin, which won't match our Host;
+        #  - DNS rebinding reaches us under a foreign Host name.
+        host = request.headers.get("host", "").lower()
+        if local_only and _hostname(host) not in LOOPBACK_HOSTS:
+            return PlainTextResponse("Forbidden: unexpected Host header", status_code=403)
+        origin = request.headers.get("origin")
+        if origin is not None and urlsplit(origin).netloc.lower() != host:
+            return PlainTextResponse("Forbidden: cross-site request", status_code=403)
+        return await call_next(request)
+
+    def check_options(model: str, task: str) -> None:
+        if model and model not in engine.MODELS:
+            raise HTTPException(400, f"Unknown model '{model}'")
+        if task not in ("transcribe", "translate"):
+            raise HTTPException(400, "task must be 'transcribe' or 'translate'")
 
     def get_job_or_404(job_id: str):
         job = manager.get(job_id)
@@ -50,6 +87,7 @@ def create_app(data_dir: Path | None = None, device: str | None = None) -> FastA
             "languages": [{"code": k, "name": v} for k, v in engine.LANGUAGES.items()],
             "formats": list(formats.FORMATS),
             "extensions": sorted(engine.MEDIA_EXTENSIONS),
+            "link_sites": list(downloader.SITES) if downloader.available() else [],
         }
 
     @app.post("/api/jobs", status_code=201)
@@ -64,11 +102,22 @@ def create_app(data_dir: Path | None = None, device: str | None = None) -> FastA
         if Path(name).suffix.lower() not in engine.MEDIA_EXTENSIONS:
             raise HTTPException(400, f"Unsupported file type '{Path(name).suffix}'. "
                                      f"Supported: {', '.join(sorted(engine.MEDIA_EXTENSIONS))}")
-        if model and model not in engine.MODELS:
-            raise HTTPException(400, f"Unknown model '{model}'")
-        if task not in ("transcribe", "translate"):
-            raise HTTPException(400, "task must be 'transcribe' or 'translate'")
+        check_options(model, task)
         job = manager.submit(file.file, name, model=model, language=language, task=task, vad=vad)
+        return job.summary()
+
+    @app.post("/api/jobs/url", status_code=201)
+    def create_job_from_link(req: LinkRequest):
+        """Download a YouTube or TikTok video, keep it, and transcribe it."""
+        check_options(req.model, req.task)
+        if not downloader.available():
+            raise HTTPException(503, "Link downloads need the 'yt-dlp' package. Restart the app with "
+                                     "start.bat / start.sh to install it.")
+        try:
+            job = manager.submit_url(req.url, model=req.model, language=req.language, task=req.task,
+                                     vad=req.vad, captions=req.captions)
+        except downloader.DownloadError as exc:
+            raise HTTPException(400, str(exc))
         return job.summary()
 
     @app.get("/api/jobs")
@@ -112,6 +161,17 @@ def create_app(data_dir: Path | None = None, device: str | None = None) -> FastA
         disposition = "inline" if inline else "attachment"
         headers = {"Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(filename)}"}
         return Response(body, media_type=media_type, headers=headers)
+
+    @app.get("/api/jobs/{job_id}/media")
+    def media(job_id: str, download: bool = False):
+        """The video kept for a link job: streamed for the player, or saved with `?download=1`."""
+        job = get_job_or_404(job_id)
+        path = manager.media_path(job)
+        if not path or not path.is_file():
+            raise HTTPException(404, "No video is stored for this job")
+        if download:
+            return FileResponse(path, filename=job.filename)
+        return FileResponse(path)
 
     @app.get("/", include_in_schema=False)
     def index():

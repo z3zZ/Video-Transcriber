@@ -4,3 +4,7 @@ av>=15,<19
 fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
+# YouTube / TikTok link downloads. [default] adds the pieces YouTube needs.
+yt-dlp[default]>=2025.11
+# Bundled ffmpeg binary: joins the separate video and audio streams of HD downloads
+imageio-ffmpeg>=0.5

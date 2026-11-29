@@ -3,6 +3,8 @@
     python -m transcriber                       # start the web app and open the browser
     python -m transcriber serve --port 8000     # same, with options
     python -m transcriber transcribe video.mp4 [more files...] -f srt -f txt
+    python -m transcriber transcribe https://youtu.be/... -o downloads/
+    python -m transcriber update                # update the YouTube/TikTok downloader
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import __version__, engine, formats
+from . import __version__, downloader, engine, formats
 
 
 def _already_running(url: str) -> bool:
@@ -41,7 +43,8 @@ def _serve(args: argparse.Namespace) -> int:
             webbrowser.open(url)
         return 0
 
-    app = create_app(data_dir=args.data_dir, device=args.device)
+    local_only = args.host in ("127.0.0.1", "localhost", "::1")
+    app = create_app(data_dir=args.data_dir, device=args.device, local_only=local_only)
     print(f"\n  Video Transcriber v{__version__} running at {url}\n  Press Ctrl+C to stop.\n")
     if not args.no_browser:
         threading.Timer(1.2, webbrowser.open, args=(url,)).start()
@@ -53,10 +56,29 @@ def _transcribe(args: argparse.Namespace) -> int:
     fmts = args.format or ["txt"]
     failures = 0
     for file in args.files:
-        src = Path(file)
-        out_dir = Path(args.output_dir) if args.output_dir else src.parent
-        out_dir.mkdir(parents=True, exist_ok=True)
-        print(f"\n> {src.name}")
+        if downloader.is_url(file):
+            # A link: save the video into the output folder, then transcribe it.
+            out_dir = Path(args.output_dir) if args.output_dir else Path.cwd()
+            out_dir.mkdir(parents=True, exist_ok=True)
+            print(f"\n> {file}")
+            try:
+                src = downloader.download(
+                    file, out_dir,
+                    on_progress=lambda frac: print(f"\r  Downloading {frac * 100:5.1f}%", end="", flush=True),
+                ).path
+            except downloader.DownloadError as exc:
+                print(f"\n  ERROR: {exc}", file=sys.stderr)
+                failures += 1
+                continue
+            except KeyboardInterrupt:
+                print("\n  Cancelled.")
+                return 130
+            print(f"\n  Saved {src}")
+        else:
+            src = Path(file)
+            out_dir = Path(args.output_dir) if args.output_dir else src.parent
+            out_dir.mkdir(parents=True, exist_ok=True)
+            print(f"\n> {src.name}")
 
         def on_progress(frac: float, seg: dict | None) -> None:
             if seg and args.verbose:
@@ -95,6 +117,14 @@ def _transcribe(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def _update(_args: argparse.Namespace) -> int:
+    """YouTube and TikTok change often; a newer yt-dlp is the usual fix for failed downloads."""
+    import subprocess
+
+    print("Updating the video downloader (yt-dlp)...")
+    return subprocess.call([sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp[default]"])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="transcriber", description="Turn videos into text transcripts, locally.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -110,7 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--no-browser", action="store_true", help="Don't open a browser tab")
 
     tr = sub.add_parser("transcribe", parents=[common], help="Transcribe files from the command line")
-    tr.add_argument("files", nargs="+", help="Video or audio files")
+    tr.add_argument("files", nargs="+", help="Video or audio files, or YouTube/TikTok links")
     tr.add_argument("-m", "--model", choices=list(engine.MODELS), help="Whisper model (default depends on device)")
     tr.add_argument("-l", "--language", help="Spoken language code, e.g. en (default: auto-detect)")
     tr.add_argument("-f", "--format", action="append", choices=list(formats.FORMATS),
@@ -119,6 +149,8 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--translate", action="store_true", help="Translate speech to English")
     tr.add_argument("--no-vad", action="store_true", help="Disable silence filtering")
     tr.add_argument("-v", "--verbose", action="store_true", help="Print segments as they are transcribed")
+
+    sub.add_parser("update", help="Update the YouTube/TikTok downloader to the latest version")
     return parser
 
 
@@ -131,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "transcribe":
         return _transcribe(args)
+    if args.command == "update":
+        return _update(args)
     return _serve(args)
 
 

@@ -20,6 +20,7 @@ if not exist ".venv\Scripts\python.exe" (
   %PY% -m venv .venv || goto :fail
   ".venv\Scripts\python.exe" -m pip install --upgrade pip >nul
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :fail
+  copy /y requirements.txt ".venv\requirements.installed" >nul
   where nvidia-smi >nul 2>&1 && (
     echo NVIDIA GPU detected, installing GPU acceleration libraries...
     ".venv\Scripts\python.exe" -m pip install -r requirements-gpu.txt
@@ -28,9 +29,23 @@ if not exist ".venv\Scripts\python.exe" (
   echo Setup complete.
 )
 
+rem ---- After an update: install any dependencies that were added -----------
+fc /b requirements.txt ".venv\requirements.installed" >nul 2>&1
+if errorlevel 1 (
+  echo Updating dependencies...
+  ".venv\Scripts\python.exe" -m pip install -r requirements.txt || goto :depfail
+  copy /y requirements.txt ".venv\requirements.installed" >nul
+)
+
 ".venv\Scripts\python.exe" -m transcriber %*
 if errorlevel 1 pause
 exit /b
+
+:depfail
+echo.
+echo Could not update the dependencies. Check your internet connection and try again.
+pause
+exit /b 1
 
 :fail
 echo.
